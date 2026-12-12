@@ -803,6 +803,22 @@ static void __exit sucam_exit(void)
 {
 	int i;
 
+	/*
+	 * Neither video node is in use at module exit. Drop the shared HFRP
+	 * votes once while the mailbox is still mapped. Otherwise each driver
+	 * reload with a stream in between leaves another set outstanding.
+	 */
+	for (i = 0; i < ARRAY_SIZE(sucam_pdev); i++) {
+		struct device *dev = &sucam_pdev[i]->dev;
+
+		device_lock(dev);
+		if (device_is_bound(dev)) {
+			sucam_hw_power_release(dev_get_drvdata(dev));
+			device_unlock(dev);
+			break;
+		}
+		device_unlock(dev);
+	}
 	for (i = ARRAY_SIZE(sucam_pdev) - 1; i >= 0; i--)
 		if (sucam_pdev[i])
 			platform_device_unregister(sucam_pdev[i]);
