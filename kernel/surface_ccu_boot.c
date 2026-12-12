@@ -22,6 +22,7 @@
 #include <linux/acpi.h>
 #include <linux/delay.h>
 #include <linux/dma-mapping.h>
+#include <linux/dmi.h>
 #include <linux/firmware.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
@@ -389,6 +390,11 @@ static int surface_ccu_boot_probe(struct platform_device *pdev)
 	const struct firmware *fw;
 	struct ccu_boot *cb;
 	int ret;
+
+	/* Register addresses and GPIO wiring are specific to this board. */
+	if (!dmi_match(DMI_SYS_VENDOR, "Microsoft Corporation") ||
+	    !dmi_match(DMI_PRODUCT_NAME, "Microsoft Surface Laptop Ultra"))
+		return -ENODEV;
 
 	cb = devm_kzalloc(dev, sizeof(*cb), GFP_KERNEL);
 	if (!cb)

@@ -9,6 +9,7 @@
 #include <linux/acpi.h>
 #include <linux/delay.h>
 #include <linux/dma-mapping.h>
+#include <linux/dmi.h>
 #include <linux/interrupt.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
@@ -771,6 +772,11 @@ static int __init sucam_init(void)
 {
 	static const struct sucam_cfg *cfgs[] = { &sucam_front_cfg, &sucam_ir_cfg };
 	int i, ret;
+
+	/* Register addresses and GPIO wiring are specific to this board. */
+	if (!dmi_match(DMI_SYS_VENDOR, "Microsoft Corporation") ||
+	    !dmi_match(DMI_PRODUCT_NAME, "Microsoft Surface Laptop Ultra"))
+		return -ENODEV;
 
 	ret = platform_driver_register(&sucam_driver);
 	if (ret)
