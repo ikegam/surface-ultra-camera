@@ -691,6 +691,13 @@ static int sucam_probe(struct platform_device *pdev)
 	q->buf_struct_size = sizeof(struct sucam_buf);
 	q->ops = &sucam_vb2_ops;
 	q->mem_ops = &vb2_dma_contig_memops;
+	/*
+	 * A raw front frame takes an order-10 allocation on 4 KiB kernels.
+	 * Without CMA, fragmentation can leave libcamera short of buffers.
+	 * Allow the allocator to retry compaction before giving up.
+	 */
+	if (!cam->cfg->ir)
+		q->gfp_flags = __GFP_RETRY_MAYFAIL;
 	q->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
 	q->min_queued_buffers = 1;
 	q->lock = &cam->lock;
