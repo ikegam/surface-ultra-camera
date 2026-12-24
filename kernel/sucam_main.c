@@ -594,6 +594,8 @@ static int sucam_probe(struct platform_device *pdev)
 {
 	struct sucam *cam;
 	struct vb2_queue *q;
+	size_t scratch_size = 0;
+	unsigned int i;
 	int ret;
 
 	cam = devm_kzalloc(&pdev->dev, sizeof(*cam), GFP_KERNEL);
@@ -617,6 +619,15 @@ static int sucam_probe(struct platform_device *pdev)
 				     ACPI_ACTIVE_HIGH);
 	if (cam->irq < 0)
 		dev_warn(cam->dev, "no SOF irq (%d), will poll\n", cam->irq);
+
+	/* largest frame of any format (see camsv_stop) */
+	for (i = 0; i < cam->cfg->nfmts; i++)
+		scratch_size = max_t(size_t, scratch_size,
+				     cam->cfg->fmts[i].stride * cam->cfg->height);
+	cam->scratch = dmam_alloc_coherent(cam->dev, scratch_size, &cam->scratch_dma,
+					   GFP_KERNEL);
+	if (!cam->scratch)
+		return -ENOMEM;
 
 	ret = sucam_hw_init(cam);
 	if (ret)

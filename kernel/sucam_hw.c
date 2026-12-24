@@ -524,10 +524,27 @@ static void camsv_setup(struct sucam *cam, dma_addr_t addr)
 	wmb();
 }
 
+/*
+ * camsv writes through an identity SMMU, so nothing stops it from writing into
+ * memory that is no longer its buffer. The enables below are double-buffered
+ * and act at a frame boundary, so a frame can still be written after this
+ * returns, and the vb2 buffers are handed back (and may be freed) right after
+ * it: IR frames landed in reused slab memory (kfree oops in the I2C bounce
+ * buffer free at the next stream start). So park the write address on a
+ * scratch frame owned by the driver first, then let the frame in flight finish
+ * (one frame is 33 ms at 30 fps) before returning.
+ */
+#define SUCAM_STOP_DRAIN_MS	100
+
 static void camsv_stop(struct sucam *cam)
 {
 	void __iomem *sv = cam->sv;
 
+	if (cam->scratch) {
+		writel(lower_32_bits(cam->scratch_dma), sv + SV_WDMA_ADDR_IMG2);
+		writel(upper_32_bits(cam->scratch_dma), sv + SV_WDMA_ADDR_MSB_IMG2);
+		wmb();
+	}
 	writel(readl(sv + SV_VF_CON) & ~BIT(0), sv + SV_VF_CON);
 	writel(readl(sv + SV_SEN_MODE) & ~BIT(0), sv + SV_SEN_MODE);
 	writel(0, sv + 0x040);			/* DMA_EN_IMG */
@@ -535,6 +552,7 @@ static void camsv_stop(struct sucam *cam)
 	writel(readl(sv + SV_MODULE_DB) & ~BIT(30), sv + SV_MODULE_DB);
 	wmb();
 	writel(readl(sv + SV_MODULE_DB) | BIT(30), sv + SV_MODULE_DB);
+	msleep(SUCAM_STOP_DRAIN_MS);
 }
 
 /* program the next buffer; latched at the next frame start (DB), + 1 FBC slot */
