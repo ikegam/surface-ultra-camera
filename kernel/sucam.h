@@ -161,6 +161,9 @@ struct sucam {
 	u8 last_wcnt;
 	u32 sequence;
 	u32 dropped;		/* frames lost at SOF (buffer requeued) */
+	/* where camsv writes after a stop, so a late frame never hits freed memory */
+	void *scratch;
+	dma_addr_t scratch_dma;
 };
 
 int sucam_hw_init(struct sucam *cam);
