@@ -169,6 +169,14 @@ wpctl status
 (読み取り専用の小さな Windows カーネルドライバ)で観測したものです。同じ SoC
 でもセンサーが違う機種では、取り直しが必要になります。
 
+## 謝辞
+
+0.2.6 の修正は Teo Casares([@teo-casares](https://github.com/teo-casares))による:ステータスを読む前の CCU の
+電源投入、ファームウェアのスロット検証、1080p バッファの compaction と回数制限つき再試行、アンロード時の HFRP
+の要求の解放、Surface Laptop Ultra の DMI チェック。最初は彼の
+[omarchy-pkgs のパッケージ](https://github.com/teo-casares/omarchy-pkgs/tree/main/pkgbuilds/surface-ultra-camera-dkms)
+で配布された。
+
 ## ライセンス
 
 GPL-2.0。[LICENSE](LICENSE) を参照してください。OV02C10 のモード表は

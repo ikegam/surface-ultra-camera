@@ -15,13 +15,14 @@
  *
  * ROT0 verifies NVIDIA's signature, so only the genuine signed image can ever run;
  * this loads firmware, it does not defeat anything. Only command 0x18 is ever sent.
- * Without go=1 the module maps the blocks, reads status and logs what it would do.
+ * Without go=1 the module validates the container without accessing registers.
  *
  * Firmware: /lib/firmware/nvidia/n1x/nvCCU.img (copy it from the Windows driver store).
  */
 #include <linux/acpi.h>
 #include <linux/delay.h>
 #include <linux/dma-mapping.h>
+#include <linux/dmi.h>
 #include <linux/firmware.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
@@ -329,7 +330,8 @@ static int ccu_pick_firmware(struct ccu_boot *cb, const struct firmware *fw)
 		if (memcmp(ent, FW_SOC, strlen(FW_SOC)))
 			continue;
 		off = 4 + count * 10 + i * FW_SLOT;
-		if (off + size > fw->size || size < 4)
+		if (size <= sizeof(u32) || size > FW_SLOT || off > fw->size ||
+		    size > fw->size - off)
 			return -EINVAL;
 		if (get_unaligned_le32(fw->data + off) != FW_TYPE) {
 			dev_err(cb->dev, "fw: %s image type 0x%x, expected 0x%x\n", FW_SOC,
@@ -389,6 +391,11 @@ static int surface_ccu_boot_probe(struct platform_device *pdev)
 	struct ccu_boot *cb;
 	int ret;
 
+	/* Register addresses and GPIO wiring are specific to this board. */
+	if (!dmi_match(DMI_SYS_VENDOR, "Microsoft Corporation") ||
+	    !dmi_match(DMI_PRODUCT_NAME, "Microsoft Surface Laptop Ultra"))
+		return -ENODEV;
+
 	cb = devm_kzalloc(dev, sizeof(*cb), GFP_KERNEL);
 	if (!cb)
 		return -ENOMEM;
@@ -413,7 +420,8 @@ static int surface_ccu_boot_probe(struct platform_device *pdev)
 	if (ret)
 		goto out_unmap;
 
-	dev_info(dev, "handshake before: 0x%x; %s\n", readl(cb->ccu + CCU_HANDSHAKE),
+	/* The CCU window may stall while its power domain is off. */
+	dev_info(dev, "%s image, %zu bytes: %s\n", FW_SOC, cb->fw_len,
 		 go ? "booting CCU" : "dry run (set go=1 to boot)");
 	if (!go) {
 		ret = 0;
@@ -438,6 +446,8 @@ static int surface_ccu_boot_probe(struct platform_device *pdev)
 			ret = ccu_power(cb, true);
 			if (ret)
 				break;
+			dev_info(dev, "handshake before boot: 0x%x\n",
+				 readl(cb->ccu + CCU_HANDSHAKE));
 			ccu_init_regs(cb);
 			ret = rot_load_fw(cb);
 			if (!ret)
@@ -452,6 +462,9 @@ static int surface_ccu_boot_probe(struct platform_device *pdev)
 	}
 	if (ret) {
 		dev_err(dev, "ROT0 firmware load failed: %d\n", ret);
+		/* Failed allocations and refused images have no outstanding vote. */
+		if (!cb->fw_buf)
+			goto out_free;
 		goto out_poweroff;
 	}
 	ret = ccu_handshake(cb);
