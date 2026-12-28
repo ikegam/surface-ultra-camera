@@ -11,6 +11,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/dmi.h>
 #include <linux/interrupt.h>
+#include <linux/ktime.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
 #include <media/v4l2-event.h>
@@ -171,10 +172,40 @@ static void sucam_watchdog(struct work_struct *work)
 }
 
 /* ---------- vb2 ---------- */
+static struct vb2_mem_ops sucam_front_memops __ro_after_init;
+
+static void *sucam_front_alloc(struct vb2_buffer *vb, struct device *dev,
+			       unsigned long size)
+{
+	struct sucam *cam = vb2_get_drv_priv(vb->vb2_queue);
+	unsigned int delay;
+	void *buf;
+
+	buf = vb2_dma_contig_memops.alloc(vb, dev, size);
+	/* Only retry the first four raw front buffers. */
+	if (vb->index >= 4 || size != PAGE_ALIGN(SUCAM_W * SUCAM_H * 2))
+		return buf;
+
+	/* Charge allocator and scheduler delays to the same pool budget. */
+	for (delay = 20; buf == ERR_PTR(-ENOMEM) && delay <= 40; delay *= 2) {
+		if (!ktime_before(ktime_add_ms(ktime_get(), delay), cam->retry_until))
+			break;
+		if (msleep_interruptible(delay) ||
+		    !ktime_before(ktime_get(), cam->retry_until))
+			break;
+		buf = vb2_dma_contig_memops.alloc(vb, dev, size);
+	}
+	return buf;
+}
+
 static int sucam_queue_setup(struct vb2_queue *q, unsigned int *nbuf, unsigned int *nplanes,
 			     unsigned int sizes[], struct device *alloc_devs[])
 {
 	struct sucam *cam = vb2_get_drv_priv(q);
+
+	/* The queue lock serializes setup and allocation for each request. */
+	if (!cam->cfg->ir)
+		cam->retry_until = ktime_add_ms(ktime_get(), 120);
 
 	if (*nplanes)
 		return sizes[0] < frame_size(cam) ? -EINVAL : 0;
@@ -697,8 +728,10 @@ static int sucam_probe(struct platform_device *pdev)
 	 * Without CMA, fragmentation can leave libcamera short of buffers.
 	 * Allow the allocator to retry compaction before giving up.
 	 */
-	if (!cam->cfg->ir)
-		q->gfp_flags = __GFP_RETRY_MAYFAIL;
+	if (!cam->cfg->ir) {
+		q->mem_ops = &sucam_front_memops;
+		q->gfp_flags = __GFP_RETRY_MAYFAIL | __GFP_NOWARN;
+	}
 	q->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
 	q->min_queued_buffers = 1;
 	q->lock = &cam->lock;
@@ -778,6 +811,8 @@ static int __init sucam_init(void)
 	    !dmi_match(DMI_PRODUCT_NAME, "Microsoft Surface Laptop Ultra"))
 		return -ENODEV;
 
+	sucam_front_memops = vb2_dma_contig_memops;
+	sucam_front_memops.alloc = sucam_front_alloc;
 	ret = platform_driver_register(&sucam_driver);
 	if (ret)
 		return ret;

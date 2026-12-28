@@ -11,6 +11,7 @@
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
 #include <linux/kthread.h>
+#include <linux/ktime.h>
 #include <linux/list.h>
 #include <linux/mutex.h>
 #include <linux/spinlock.h>
@@ -130,6 +131,7 @@ struct sucam {
 	struct v4l2_device v4l2_dev;
 	struct video_device vdev;
 	struct vb2_queue queue;
+	ktime_t retry_until;		/* front DMA allocation deadline */
 	struct v4l2_ctrl_handler ctrls;
 	struct v4l2_ctrl *exposure, *again, *dgain;
 	u32 vts;			/* front sensor frame length, lines */
