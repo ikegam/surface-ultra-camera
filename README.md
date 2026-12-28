@@ -172,6 +172,13 @@ The register tables in `kernel/` were observed on a running Windows system with
 `tools/windows-ccusnoop/` (a small, read-only Windows kernel driver). Machines
 with the same SoC but a different sensor will need a new capture.
 
+## Credits
+
+Teo Casares ([@teo-casares](https://github.com/teo-casares)) contributed the 0.2.6 fixes: CCU power before the
+status read, firmware slot checks, compaction and bounded retries for 1080p buffers, HFRP vote release on
+unload, and the Surface Laptop Ultra DMI check. They first shipped in his
+[omarchy-pkgs package](https://github.com/teo-casares/omarchy-pkgs/tree/main/pkgbuilds/surface-ultra-camera-dkms).
+
 ## License
 
 GPL-2.0, see [LICENSE](LICENSE). The OV02C10 mode table comes from the
